@@ -1,10 +1,8 @@
 name: Build NeuroPump APK
-
 on:
   push:
     branches: [main]
   workflow_dispatch:
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -17,6 +15,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
+      - name: Copy launcher icons
+        run: |
+          mkdir -p app/src/main/res/mipmap-xhdpi app/src/main/res/mipmap-xxhdpi app/src/main/res/mipmap-xxxhdpi
+          cp icons/ic_launcher_xhdpi.png app/src/main/res/mipmap-xhdpi/ic_launcher.png
+          cp icons/ic_launcher_xxhdpi.png app/src/main/res/mipmap-xxhdpi/ic_launcher.png
+          cp icons/ic_launcher_xxxhdpi.png app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          cp icons/ic_launcher_foreground.png app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png
+          cp icons/ic_launcher_monochrome.png app/src/main/res/mipmap-xxxhdpi/ic_launcher_monochrome.png
       - name: Pull web build
         run: |
           BASE="https://neuropump.10za30.ru"
