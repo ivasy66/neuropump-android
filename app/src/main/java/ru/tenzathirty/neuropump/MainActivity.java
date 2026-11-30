@@ -2,13 +2,23 @@ package ru.tenzathirty.neuropump;
 
 import android.annotation.SuppressLint;
 import android.content.ActivityNotFoundException;
+import android.content.ContentValues;
 import android.content.Intent;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.util.Base64;
+import android.webkit.DownloadListener;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.app.Activity;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
 
 /**
  * NeuroPump — обёртка WebView вокруг встроенной веб-сборки.
@@ -18,6 +28,38 @@ import android.app.Activity;
 public class MainActivity extends Activity {
 
     private WebView webView;
+
+    /** Сохраняет data:image/...;base64 в Галерею (картинка серии из веб-сборки). */
+    private void saveDataImage(String url) {
+        if (url == null || !url.startsWith("data:image/")) return;
+        try {
+            int comma = url.indexOf(',');
+            if (comma < 0) return;
+            byte[] bytes = Base64.decode(url.substring(comma + 1), Base64.DEFAULT);
+            String filename = "neuropump-" + System.currentTimeMillis() + ".png";
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentValues values = new ContentValues();
+                values.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, filename);
+                values.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png");
+                values.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,
+                        Environment.DIRECTORY_PICTURES + "/NeuroPump");
+                Uri uri = getContentResolver().insert(
+                        android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) return;
+                try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                    if (out != null) out.write(bytes);
+                }
+            } else {
+                File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES);
+                File file = new File(dir, filename);
+                try (OutputStream out = new FileOutputStream(file)) {
+                    out.write(bytes);
+                }
+                MediaScannerConnection.scanFile(this, new String[]{file.getAbsolutePath()},
+                        new String[]{"image/png"}, null);
+            }
+        } catch (Exception ignored) { }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -38,8 +80,13 @@ public class MainActivity extends Activity {
                 if (url == null) return false;
                 Uri uri = Uri.parse(url);
                 String scheme = uri.getScheme() == null ? "" : uri.getScheme();
+                // Картинка серии: data:image/png;base64 — сохраняем в Галерею, не грузим как страницу
+                if (url.startsWith("data:image/")) {
+                    saveDataImage(url);
+                    return true;
+                }
                 // Встроенная сборка и наш API остаются внутри WebView
-                if (scheme.equals("file") || scheme.equals("about") || scheme.equals("data")) {
+                if (scheme.equals("file") || scheme.equals("about")) {
                     return false;
                 }
                 if ((scheme.equals("http") || scheme.equals("https"))
@@ -62,6 +109,14 @@ public class MainActivity extends Activity {
                     }
                 }
                 return true;
+            }
+        });
+        webView.setDownloadListener(new DownloadListener() {
+            @Override
+            public void onDownloadStart(String url, String userAgent,
+                                        String contentDisposition, String mimetype,
+                                        long contentLength) {
+                saveDataImage(url);
             }
         });
         webView.loadUrl("file:///android_asset/www/index.html");
