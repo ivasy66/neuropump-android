@@ -11,10 +11,12 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.util.Base64;
 import android.webkit.DownloadListener;
+import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.app.Activity;
+import android.os.Message;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -73,6 +75,40 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);           // localStorage — прогресс и код привязки
         s.setAllowFileAccess(true);             // file:///android_asset/*
         s.setMediaPlaybackRequiresUserGesture(false);
+        s.setSupportMultipleWindows(true);      // чтобы срабатывал onCreateWindow при window.open
+
+        // window.open(...) в JS идёт мимо shouldOverrideUrlLoading — ловим здесь
+        // и отправляем ссылку наружу (Telegram/браузер), а не в белый экран WebView.
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onCreateWindow(WebView view, boolean isDialog,
+                                          boolean isUserGesture, Message resultMsg) {
+                final WebView popup = new WebView(MainActivity.this);
+                popup.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                        if (url != null && (url.startsWith("http://") || url.startsWith("https://")
+                                || url.startsWith("tg://"))) {
+                            try {
+                                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                            } catch (ActivityNotFoundException e) {
+                                if (url.startsWith("tg://")) {
+                                    try {
+                                        startActivity(new Intent(Intent.ACTION_VIEW,
+                                                Uri.parse("https://t.me/neuropump_bot")));
+                                    } catch (ActivityNotFoundException ignored) { }
+                                }
+                            }
+                        }
+                        return true; // никогда не грузим «всплывшее» окно внутри приложения
+                    }
+                });
+                WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+                transport.setWebView(popup);
+                resultMsg.sendToTarget();
+                return true;
+            }
+        });
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
