@@ -1,20 +1,28 @@
 name: Build NeuroPump APK
+
 on:
   push:
     branches: [main]
   workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
+
       - name: Copy launcher icons
         run: |
           mkdir -p app/src/main/res/mipmap-xhdpi app/src/main/res/mipmap-xxhdpi app/src/main/res/mipmap-xxxhdpi
@@ -23,6 +31,7 @@ jobs:
           cp icons/ic_launcher_xxxhdpi.png app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
           cp icons/ic_launcher_foreground.png app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png
           cp icons/ic_launcher_monochrome.png app/src/main/res/mipmap-xxxhdpi/ic_launcher_monochrome.png
+
       - name: Pull web build
         run: |
           BASE="https://neuropump.10za30.ru"
@@ -34,9 +43,32 @@ jobs:
           done
           ls -la "$WWW" "$WWW/assets"
           grep NEUROPUMP_API "$WWW/index.html"
+
       - name: Build debug APK
         run: gradle assembleDebug
+
       - uses: actions/upload-artifact@v4
         with:
           name: neuropump-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      # Релизная подпись для RuStore: секреты RELEASE_KEYSTORE_BASE64,
+      # RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS. Без секрета шаг молча пропускается.
+      - name: Build signed release APK
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "RELEASE_KEYSTORE_BASE64 не задан — подписанный релиз пропускаем"
+            exit 0
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > release.keystore
+          gradle assembleRelease \
+            -Pandroid.injected.signing.store.file=$PWD/release.keystore \
+            -Pandroid.injected.signing.store.password=${{ secrets.RELEASE_KEYSTORE_PASSWORD }} \
+            -Pandroid.injected.signing.key.alias=${{ secrets.RELEASE_KEY_ALIAS }} \
+            -Pandroid.injected.signing.key.password=${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ env.KEYSTORE_B64 != '' }}
+        with:
+          name: neuropump-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
