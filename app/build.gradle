@@ -12,9 +12,18 @@ android {
         versionName '1.0'
     }
 
+    signingConfigs {
+        release {
+            // Параметры подписи приходят из CI (GitHub Secrets):
+            // -Pandroid.injected.signing.store.file / .store.password / .key.alias / .key.password
+            // Если секретов нет — release собирается без подписи (для тестовых сборок).
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
+            signingConfig signingConfigs.release
         }
     }
     compileOptions {
